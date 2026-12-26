@@ -95,6 +95,7 @@ defmodule Mix.Tasks.Unicode.GenerateLatinAscii do
     unsupported!("#{inspect(rule)} is not a forward mapping")
   end
 
+  @spec unsupported!(String.t()) :: no_return()
   defp unsupported!(reason) do
     Mix.raise("Latin-ASCII.xml cannot be compiled to function heads: #{reason}")
   end
