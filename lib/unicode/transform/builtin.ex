@@ -85,10 +85,10 @@ defmodule Unicode.Transform.Builtin do
   # credo:disable-for-next-line Credo.Check.Refactor.CyclomaticComplexity
   def apply(string, name) do
     case Map.get(@builtin_transforms, normalize_name(name)) do
-      :nfc -> String.normalize(string, :nfc)
-      :nfd -> String.normalize(string, :nfd)
-      :nfkc -> String.normalize(string, :nfkc)
-      :nfkd -> String.normalize(string, :nfkd)
+      :nfc -> normalize(string, :nfc)
+      :nfd -> normalize(string, :nfd)
+      :nfkc -> normalize(string, :nfkc)
+      :nfkd -> normalize(string, :nfkd)
       :lower -> String.downcase(string)
       :upper -> String.upcase(string)
       :title -> title_case(string)
@@ -166,19 +166,38 @@ defmodule Unicode.Transform.Builtin do
     end
   end
 
-  # The regular expression raises on invalid UTF-8, so only the valid parts of
-  # the string are split into words.
-  defp title_case(string) do
-    string
-    |> String.chunk(:valid)
-    |> Enum.map_join("", &title_case_chunk/1)
+  # On OTP 28.5.0 and earlier `String.normalize/2` raises when an emoji is
+  # followed by an invalid byte, so only valid text reaches it.
+  defp normalize(string, form) do
+    map_valid(string, &String.normalize(&1, form))
   end
 
-  defp title_case_chunk(chunk) do
+  # The regular expression raises on invalid UTF-8, so only valid text is split
+  # into words.
+  defp title_case(string) do
+    map_valid(string, &title_case_words/1)
+  end
+
+  defp title_case_words(string) do
+    ~r/(\s+)/u
+    |> Regex.split(string, include_captures: true)
+    |> Enum.map_join("", &title_case_word/1)
+  end
+
+  # Apply `function` to each run of valid UTF-8, and copy the bytes between them.
+  defp map_valid(string, function) do
+    if String.valid?(string) do
+      function.(string)
+    else
+      string
+      |> String.chunk(:valid)
+      |> Enum.map_join("", &map_chunk(&1, function))
+    end
+  end
+
+  defp map_chunk(chunk, function) do
     if String.valid?(chunk) do
-      ~r/(\s+)/u
-      |> Regex.split(chunk, include_captures: true)
-      |> Enum.map_join("", &title_case_word/1)
+      function.(chunk)
     else
       chunk
     end

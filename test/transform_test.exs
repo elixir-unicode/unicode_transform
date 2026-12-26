@@ -886,6 +886,27 @@ defmodule Unicode.TransformTest do
       end
     end
 
+    # String.normalize/2 raises on this input on OTP 28.5.0 and earlier.
+    test "is returned unchanged directly after an emoji" do
+      text = <<"🔥", 0xFF>>
+
+      for options <- [
+            [to: :nfc],
+            [to: :nfd],
+            [to: :nfkc],
+            [to: :nfkd],
+            [to: :upper],
+            [to: :lower],
+            [to: :title],
+            [to: :null],
+            [transform: "Latin-ASCII"],
+            [transform: "Latn-ASCII"],
+            [transform: "Greek-Latin"]
+          ] do
+        assert Unicode.Transform.transform(text, options) == {:ok, text}
+      end
+    end
+
     test "does not raise wherever the invalid bytes are" do
       for text <- [
             <<0xFF>>,
