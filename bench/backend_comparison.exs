@@ -1,13 +1,15 @@
 # Benchmark comparing Elixir vs NIF backend performance.
 #
 # Requires: UNICODE_TRANSFORM_NIF=true mix compile
-# Run with: mix run bench/backend_comparison.exs
+# Run with: UNICODE_TRANSFORM_NIF=true mix run bench/backend_comparison.exs
 
 unless Unicode.Transform.Nif.available?() do
   IO.puts("ERROR: NIF backend not available. Compile with UNICODE_TRANSFORM_NIF=true")
   System.halt(1)
 end
 
+# For Latin-ASCII the Elixir backend is the compiled module, not the rule engine.
+# See bench/latin_ascii_benchmark.exs for a comparison of all three.
 transforms = [
   {"Any-Upper", "abcdefghijklmnopqrstuvwxyz"},
   {"NFC", "A\u0308o\u0308u\u0308e\u0301i\u0300a\u0302"},

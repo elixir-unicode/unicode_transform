@@ -430,26 +430,23 @@ backend across a range of scripts and input lengths. Benchmarked on Apple M1 Max
 | Han-Latin | Elixir | 41.77 ms | 211.05 ms | 444.12 ms |
 | Han-Latin | NIF | 0.30 ms | 0.65 ms | 1.97 ms |
 
-### Latin-ASCII: fast-path vs engine vs NIF
+### Latin-ASCII: fast path vs rule engine vs NIF
 
-Latin-ASCII has a dedicated compiled fast-path module
-(`Unicode.Transform.LatinAscii`) that maps codepoints directly without
-the cursor-based engine.
+Latin-ASCII has a dedicated compiled module (`Unicode.Transform.LatinAscii`) that maps codepoints directly. The `:elixir` backend uses it for this transform in place of the cursor-based rule engine. Mean execution time per call on accented Latin text, on Apple M1 Max:
 
 | Code path | 10 chars | 50 chars | 100 chars |
 |---|---|---|---|
-| Elixir engine | 0.029 ms | 0.049 ms | 0.073 ms |
-| Fast-path module | 0.006 ms | 0.025 ms | 0.048 ms |
-| NIF (ICU) | 0.081 ms | 0.101 ms | 0.125 ms |
+| Fast-path module | 0.002 ms | 0.009 ms | 0.018 ms |
+| NIF (ICU) | 0.062 ms | 0.073 ms | 0.087 ms |
+| Rule engine | 5.97 ms | 30.7 ms | 60.0 ms |
 
-The fast-path module is **21×** faster than the NIF at 100 characters and is
-used automatically as the default code path for Latin-ASCII transforms.
+At 100 characters the fast-path module is about **5×** faster than the NIF and more than **3,000×** faster than the rule engine.
 
 ### Running benchmarks
 
 ```bash
-mix run bench/backend_comparison.exs
-mix run bench/latin_ascii_benchmark.exs
+UNICODE_TRANSFORM_NIF=true mix run bench/backend_comparison.exs
+UNICODE_TRANSFORM_NIF=true mix run bench/latin_ascii_benchmark.exs
 ```
 
 ## Maintaining the CLDR transform data

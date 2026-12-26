@@ -1,9 +1,12 @@
 # Benchmark comparing Latin-ASCII performance across three code paths:
 #   (a) Fast-path compiled module (Unicode.Transform.LatinAscii)
-#   (b) Elixir standard backend (cursor-based engine)
+#   (b) Rule engine (Unicode.Transform.Engine) running Latin-ASCII.xml
 #   (c) NIF (ICU utrans)
 #
-# Run with: mix run bench/latin_ascii_benchmark.exs
+# The engine is called directly. `Unicode.Transform.transform/2` with the ID
+# "Latin-ASCII" uses the compiled module, so it cannot be used to time the engine.
+#
+# Run with: UNICODE_TRANSFORM_NIF=true mix run bench/latin_ascii_benchmark.exs
 
 unless Unicode.Transform.Nif.available?() do
   IO.puts("ERROR: NIF backend not available. Compile with UNICODE_TRANSFORM_NIF=true")
@@ -22,38 +25,34 @@ end
 
 lengths = [10, 50, 100]
 
-# Pre-warm
-for len <- lengths do
-  input = generate_input.(len)
-  Unicode.Transform.LatinAscii.transform(input)
-  Unicode.Transform.Nif.transform("Latin-ASCII", input, 0)
+{path, :forward} = Unicode.Transform.Loader.find_transform("Latin-ASCII")
 
-  Unicode.Transform.Cache.get_or_compile("Latin-ASCII", :forward, fn ->
-    case Unicode.Transform.Loader.find_transform("Latin-ASCII") do
-      {file_path, file_direction} ->
-        data = Unicode.Transform.Loader.load_file(file_path)
-        rules = Unicode.Transform.Parser.parse(data.rules)
-        {:ok, Unicode.Transform.Compiler.compile(rules, file_direction)}
+compiled =
+  Unicode.Transform.Loader.load_file(path).rules
+  |> Unicode.Transform.Parser.parse()
+  |> Unicode.Transform.Compiler.compile(:forward)
 
-      nil ->
-        {:error, :not_found}
-    end
-  end)
+fast_path = &Unicode.Transform.LatinAscii.transform/1
+engine = &Unicode.Transform.Engine.execute(&1, compiled)
+
+nif = fn input ->
+  {:ok, result} = Unicode.Transform.Nif.transform("Latin-ASCII", input, 0)
+  result
 end
 
-IO.puts("=== Latin-ASCII: fast-path vs Elixir engine vs NIF ===\n")
+# Warm each code path, and check that they do the same work.
+for len <- lengths do
+  input = generate_input.(len)
+  expected = fast_path.(input)
+  ^expected = engine.(input)
+  ^expected = nif.(input)
+end
+
+IO.puts("=== Latin-ASCII: fast-path vs rule engine vs NIF ===\n")
 
 benchee_scenarios =
   for len <- lengths,
-      {label, fun} <- [
-        {"fast-path", fn input -> Unicode.Transform.LatinAscii.transform(input) end},
-        {"elixir engine",
-         fn input ->
-           Unicode.Transform.transform(input, transform: "Latin-ASCII", backend: :elixir)
-         end},
-        {"nif",
-         fn input -> Unicode.Transform.Nif.transform("Latin-ASCII", input, 0) end}
-      ],
+      {label, fun} <- [{"fast-path", fast_path}, {"rule engine", engine}, {"nif", nif}],
       into: %{} do
     input = generate_input.(len)
     {"#{label} (#{len} chars)", fn -> fun.(input) end}
