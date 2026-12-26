@@ -6,6 +6,11 @@ defmodule Mix.Tasks.Unicode.GenerateLatinAscii do
   The generated module replaces the cursor-based rule engine with
   direct pattern-matched function heads for O(1) codepoint lookup.
 
+  The global filter, the set of marks to remove and the context they are
+  removed in are all read from the rule file. The task raises if the file no
+  longer has the shape the generated module implements, so that a rule is
+  never silently dropped.
+
   ## Usage
 
       mix unicode.generate_latin_ascii
@@ -15,6 +20,8 @@ defmodule Mix.Tasks.Unicode.GenerateLatinAscii do
 
   use Mix.Task
 
+  alias Unicode.Transform.Rule.{Comment, Conversion, Filter, Transform}
+
   @output_path "lib/unicode/transform/latin_ascii.ex"
 
   @impl Mix.Task
@@ -23,31 +30,21 @@ defmodule Mix.Tasks.Unicode.GenerateLatinAscii do
 
     xml_path = Path.join(Unicode.Transform.Loader.transforms_dir(), "Latin-ASCII.xml")
     data = Unicode.Transform.Loader.load_file(xml_path)
-    rules = Unicode.Transform.Parser.parse(data.rules)
 
-    conversions =
-      rules
-      |> Enum.filter(&match?(%Unicode.Transform.Rule.Conversion{direction: :forward}, &1))
-
-    # Separate the context rule from simple literal rules
-    {context_rules, simple_rules} =
-      Enum.split_with(conversions, fn r ->
-        r.left.before_context != nil || r.left.after_context != nil
-      end)
+    {sets, conversions} =
+      data.rules
+      |> Unicode.Transform.Parser.parse()
+      |> Enum.reject(&match?(%Comment{}, &1))
+      |> split_rules()
 
     # Unescape pattern and replacement text
     mappings =
-      simple_rules
-      |> Enum.map(fn r ->
-        pattern = unescape(r.left.text)
-        replacement = unescape(r.right.text)
-        {pattern, replacement}
-      end)
-      |> Enum.reject(fn {pattern, _} -> pattern == "" end)
+      conversions
+      |> Enum.map(&mapping/1)
       # Sort by byte_size descending so longer patterns match first
       |> Enum.sort_by(fn {pattern, _} -> byte_size(pattern) end, :desc)
 
-    source = generate_module(mappings, context_rules)
+    source = generate_module(mappings, sets)
 
     File.write!(@output_path, source)
     Mix.shell().info("Generated #{@output_path} with #{length(mappings)} mappings")
@@ -57,13 +54,56 @@ defmodule Mix.Tasks.Unicode.GenerateLatinAscii do
     Mix.shell().info("Formatted #{@output_path}")
   end
 
-  defp generate_module(mappings, _context_rules) do
+  # The generated module implements exactly this sequence: a global filter, NFD,
+  # removal of a run of marks after a context, NFC, then literal mappings.
+  defp split_rules([
+         %Filter{unicode_set: filter, direction: :forward},
+         %Transform{forward: "NFD"},
+         %Conversion{direction: :forward} = mark_rule,
+         %Transform{forward: "NFC"}
+         | conversions
+       ]) do
+    {Map.put(mark_sets(mark_rule), :filter, filter), conversions}
+  end
+
+  defp split_rules(_rules) do
+    unsupported!("the rules do not start with a filter, NFD, a mark removal rule and NFC")
+  end
+
+  defp mark_sets(%Conversion{left: left, right: right}) do
+    marks = String.trim_trailing(left.text || "", "+")
+
+    if (is_nil(left.before_context) or left.after_context) || marks == left.text ||
+         unescape(right.text) != "" do
+      unsupported!("the mark removal rule is not of the form `context { marks+ → ;`")
+    end
+
+    %{base: left.before_context, marks: marks}
+  end
+
+  defp mapping(%Conversion{direction: :forward, left: left, right: right}) do
+    pattern = unescape(left.text)
+
+    if left.before_context || left.after_context || pattern == "" do
+      unsupported!("the mapping for #{inspect(left.text)} is not a plain literal")
+    end
+
+    {pattern, unescape(right.text)}
+  end
+
+  defp mapping(rule) do
+    unsupported!("#{inspect(rule)} is not a forward mapping")
+  end
+
+  defp unsupported!(reason) do
+    Mix.raise("Latin-ASCII.xml cannot be compiled to function heads: #{reason}")
+  end
+
+  defp generate_module(mappings, sets) do
     function_heads =
       Enum.map_join(mappings, "\n", fn {pattern, replacement} ->
         generate_function_head(pattern, replacement)
       end)
-
-    combining_mark_ranges = generate_combining_mark_ranges()
 
     """
     defmodule Unicode.Transform.LatinAscii do
@@ -79,11 +119,15 @@ defmodule Mix.Tasks.Unicode.GenerateLatinAscii do
 
       \"\"\"
 
-      @doc \"\"\"
-      Transforms a Latin string to ASCII.
+      require Unicode.Set
 
-      Applies NFD normalization, maps each codepoint to its ASCII equivalent,
-      strips combining marks, and applies NFC normalization.
+      @doc \"\"\"
+      Transforms the Latin text in a string to ASCII.
+
+      Only characters in the transform's filter (the Latin, Common and Inherited
+      scripts, and the ideographic zero) are changed. Combining marks are removed
+      when they follow a Latin letter or an ASCII digit. Text in any other script
+      is returned as it was given, with its marks.
 
       ### Arguments
 
@@ -91,24 +135,134 @@ defmodule Mix.Tasks.Unicode.GenerateLatinAscii do
 
       ### Returns
 
-      The ASCII-transliterated string.
+      The transliterated string. Bytes that are not valid UTF-8 are returned
+      unchanged.
+
+      ### Examples
+
+          iex> Unicode.Transform.LatinAscii.transform("café")
+          "cafe"
+
+          iex> Unicode.Transform.LatinAscii.transform("Zoë Чайковский")
+          "Zoe Чайковский"
 
       \"\"\"
       @spec transform(String.t()) :: String.t()
       def transform(string) do
-        string
+        transform_runs(string, <<>>)
+      end
+
+      # The filter divides the string into runs. Each run that passes it is
+      # transformed on its own; everything between them is copied verbatim.
+      defp transform_runs(<<>>, acc) do
+        acc
+      end
+
+      defp transform_runs(string, acc) do
+        excluded = skip_included(string)
+        rest = skip_excluded(excluded)
+        run = leading(string, excluded)
+        verbatim = leading(excluded, rest)
+
+        transform_runs(rest, <<acc::binary, transform_run(run)::binary, verbatim::binary>>)
+      end
+
+      defp transform_run(run) do
+        run
         |> String.normalize(:nfd)
-        |> do_transform(<<>>)
+        |> remove_marks(<<>>)
         |> String.normalize(:nfc)
+        |> do_transform(<<>>)
+      end
+
+      # The part of `string` that comes before its suffix `rest`.
+      defp leading(string, rest) do
+        binary_part(string, 0, byte_size(string) - byte_size(rest))
+      end
+
+      defp skip_included(<<cp::utf8, rest::binary>> = string) do
+        if included?(cp) do
+          skip_included(rest)
+        else
+          string
+        end
+      end
+
+      defp skip_included(string) do
+        string
+      end
+
+      defp skip_excluded(<<cp::utf8, rest::binary>> = string) do
+        if included?(cp) do
+          string
+        else
+          skip_excluded(rest)
+        end
+      end
+
+      defp skip_excluded(<<_invalid, rest::binary>>) do
+        skip_excluded(rest)
+      end
+
+      defp skip_excluded(<<>>) do
+        <<>>
+      end
+
+      # Remove every mark that directly follows a base character.
+      defp remove_marks(<<cp::utf8, rest::binary>>, acc) do
+        if base?(cp) do
+          rest
+          |> skip_marks()
+          |> remove_marks(<<acc::binary, cp::utf8>>)
+        else
+          remove_marks(rest, <<acc::binary, cp::utf8>>)
+        end
+      end
+
+      defp remove_marks(<<>>, acc) do
+        acc
+      end
+
+      defp skip_marks(<<cp::utf8, rest::binary>> = string) do
+        if mark?(cp) do
+          skip_marks(rest)
+        else
+          string
+        end
+      end
+
+      defp skip_marks(<<>>) do
+        <<>>
+      end
+
+      # `Unicode.Set.match?/2` compiles to integer comparisons in a guard, and to
+      # a much slower tree search anywhere else.
+      defp included?(cp) when Unicode.Set.match?(cp, #{inspect(sets.filter)}) do
+        true
+      end
+
+      defp included?(_cp) do
+        false
+      end
+
+      defp base?(cp) when Unicode.Set.match?(cp, #{inspect(sets.base)}) do
+        true
+      end
+
+      defp base?(_cp) do
+        false
+      end
+
+      defp mark?(cp) when Unicode.Set.match?(cp, #{inspect(sets.marks)}) do
+        true
+      end
+
+      defp mark?(_cp) do
+        false
       end
 
       # Generated mapping rules (longest patterns first)
     #{function_heads}
-
-      # Strip combining marks (Unicode General Category Mn = Nonspacing Mark).
-      # After NFD, combining diacritical marks follow their base character.
-      # We skip them to produce ASCII output.
-    #{combining_mark_ranges}
 
       # Passthrough for unmatched codepoints
       defp do_transform(<<cp::utf8, rest::binary>>, acc) do
@@ -127,32 +281,6 @@ defmodule Mix.Tasks.Unicode.GenerateLatinAscii do
     "  defp do_transform(<<#{pattern_escaped}, rest::binary>>, acc), " <>
       "do: do_transform(rest, <<acc::binary, #{replacement_escaped}>>)"
   end
-
-  defp generate_combining_mark_ranges do
-    # Common combining mark ranges (Unicode General Category Mn).
-    # We generate guard-based function heads for combining mark ranges.
-    # These are the most common ranges encountered in Latin text after NFD.
-    ranges = [
-      # Combining Diacritical Marks
-      {0x0300, 0x036F},
-      # Combining Diacritical Marks Extended
-      {0x1AB0, 0x1AFF},
-      # Combining Diacritical Marks Supplement
-      {0x1DC0, 0x1DFF},
-      # Combining Diacritical Marks for Symbols
-      {0x20D0, 0x20FF},
-      # Combining Half Marks
-      {0xFE20, 0xFE2F}
-    ]
-
-    Enum.map_join(ranges, "\n", fn {first, last} ->
-      "  defp do_transform(<<cp::utf8, rest::binary>>, acc) " <>
-        "when cp >= #{hex(first)} and cp <= #{hex(last)}, " <>
-        "do: do_transform(rest, acc)"
-    end)
-  end
-
-  defp hex(n), do: "0x#{Integer.to_string(n, 16)}"
 
   # Unescape CLDR transform pattern/replacement text.
   # Handles \uXXXX, \UXXXXXXXX, \x, and 'quoted' literals.

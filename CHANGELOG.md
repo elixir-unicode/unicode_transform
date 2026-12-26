@@ -1,5 +1,15 @@
 # Changelog
 
+## Unicode Transform 1.2.1
+
+This is the changelog for Unicode Transform 1.2.1, not yet released.  For older changelogs please consult the release tag on [GitHub](https://github.com/elixir-unicode/unicode_transform/tags)
+
+### Bug Fixes
+
+* `Latin-ASCII`, and `de-ASCII` which uses it, now change only the characters in the transform's filter, as ICU does. Text in other scripts keeps its combining marks and is no longer normalized, so `й` stays `й` and `ή` stays `ή`.
+
+* `Latin-ASCII` now removes every nonspacing mark in the filter after a Latin letter or ASCII digit, and keeps marks after symbols, so `≠` is unchanged. Invalid UTF-8 bytes are returned unchanged instead of raising.
+
 ## Unicode Transform 1.2.0
 
 This is the changelog for Unicode Transform 1.2.0 released on October 28th, 2026.  For older changelogs please consult the release tag on [GitHub](https://github.com/elixir-unicode/unicode_transform/tags)

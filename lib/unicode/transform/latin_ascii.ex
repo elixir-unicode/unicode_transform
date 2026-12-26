@@ -11,11 +11,15 @@ defmodule Unicode.Transform.LatinAscii do
 
   """
 
-  @doc """
-  Transforms a Latin string to ASCII.
+  require Unicode.Set
 
-  Applies NFD normalization, maps each codepoint to its ASCII equivalent,
-  strips combining marks, and applies NFC normalization.
+  @doc """
+  Transforms the Latin text in a string to ASCII.
+
+  Only characters in the transform's filter (the Latin, Common and Inherited
+  scripts, and the ideographic zero) are changed. Combining marks are removed
+  when they follow a Latin letter or an ASCII digit. Text in any other script
+  is returned as it was given, with its marks.
 
   ### Arguments
 
@@ -23,15 +27,130 @@ defmodule Unicode.Transform.LatinAscii do
 
   ### Returns
 
-  The ASCII-transliterated string.
+  The transliterated string. Bytes that are not valid UTF-8 are returned
+  unchanged.
+
+  ### Examples
+
+      iex> Unicode.Transform.LatinAscii.transform("café")
+      "cafe"
+
+      iex> Unicode.Transform.LatinAscii.transform("Zoë Чайковский")
+      "Zoe Чайковский"
 
   """
   @spec transform(String.t()) :: String.t()
   def transform(string) do
-    string
+    transform_runs(string, <<>>)
+  end
+
+  # The filter divides the string into runs. Each run that passes it is
+  # transformed on its own; everything between them is copied verbatim.
+  defp transform_runs(<<>>, acc) do
+    acc
+  end
+
+  defp transform_runs(string, acc) do
+    excluded = skip_included(string)
+    rest = skip_excluded(excluded)
+    run = leading(string, excluded)
+    verbatim = leading(excluded, rest)
+
+    transform_runs(rest, <<acc::binary, transform_run(run)::binary, verbatim::binary>>)
+  end
+
+  defp transform_run(run) do
+    run
     |> String.normalize(:nfd)
-    |> do_transform(<<>>)
+    |> remove_marks(<<>>)
     |> String.normalize(:nfc)
+    |> do_transform(<<>>)
+  end
+
+  # The part of `string` that comes before its suffix `rest`.
+  defp leading(string, rest) do
+    binary_part(string, 0, byte_size(string) - byte_size(rest))
+  end
+
+  defp skip_included(<<cp::utf8, rest::binary>> = string) do
+    if included?(cp) do
+      skip_included(rest)
+    else
+      string
+    end
+  end
+
+  defp skip_included(string) do
+    string
+  end
+
+  defp skip_excluded(<<cp::utf8, rest::binary>> = string) do
+    if included?(cp) do
+      string
+    else
+      skip_excluded(rest)
+    end
+  end
+
+  defp skip_excluded(<<_invalid, rest::binary>>) do
+    skip_excluded(rest)
+  end
+
+  defp skip_excluded(<<>>) do
+    <<>>
+  end
+
+  # Remove every mark that directly follows a base character.
+  defp remove_marks(<<cp::utf8, rest::binary>>, acc) do
+    if base?(cp) do
+      rest
+      |> skip_marks()
+      |> remove_marks(<<acc::binary, cp::utf8>>)
+    else
+      remove_marks(rest, <<acc::binary, cp::utf8>>)
+    end
+  end
+
+  defp remove_marks(<<>>, acc) do
+    acc
+  end
+
+  defp skip_marks(<<cp::utf8, rest::binary>> = string) do
+    if mark?(cp) do
+      skip_marks(rest)
+    else
+      string
+    end
+  end
+
+  defp skip_marks(<<>>) do
+    <<>>
+  end
+
+  # `Unicode.Set.match?/2` compiles to integer comparisons in a guard, and to
+  # a much slower tree search anywhere else.
+  defp included?(cp) when Unicode.Set.match?(cp, "[[:Latin:][:Common:][:Inherited:][〇]]") do
+    true
+  end
+
+  defp included?(_cp) do
+    false
+  end
+
+  defp base?(cp) when Unicode.Set.match?(cp, "[[:Latin:][0-9]]") do
+    true
+  end
+
+  defp base?(_cp) do
+    false
+  end
+
+  defp mark?(cp) when Unicode.Set.match?(cp, "[:Mn:]") do
+    true
+  end
+
+  defp mark?(_cp) do
+    false
   end
 
   # Generated mapping rules (longest patterns first)
@@ -656,7 +775,7 @@ defmodule Unicode.Transform.LatinAscii do
   defp do_transform(<<"﹤", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "<">>)
   defp do_transform(<<"﹥", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, ">">>)
   defp do_transform(<<"﹦", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "=">>)
-  defp do_transform(<<"﹨", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "">>)
+  defp do_transform(<<"﹨", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "\\">>)
   defp do_transform(<<"﹩", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "$">>)
   defp do_transform(<<"﹪", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "%">>)
   defp do_transform(<<"﹫", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "@">>)
@@ -680,7 +799,7 @@ defmodule Unicode.Transform.LatinAscii do
   defp do_transform(<<"？", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "?">>)
   defp do_transform(<<"＠", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "@">>)
   defp do_transform(<<"［", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "[">>)
-  defp do_transform(<<"＼", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "">>)
+  defp do_transform(<<"＼", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "\\">>)
   defp do_transform(<<"］", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "]">>)
   defp do_transform(<<"＾", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "^">>)
   defp do_transform(<<"＿", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "_">>)
@@ -695,7 +814,7 @@ defmodule Unicode.Transform.LatinAscii do
   defp do_transform(<<"､", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, ",">>)
   defp do_transform(<<"−", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "-">>)
   defp do_transform(<<"∕", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "/">>)
-  defp do_transform(<<"∖", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "">>)
+  defp do_transform(<<"∖", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "\\">>)
   defp do_transform(<<"∣", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "|">>)
   defp do_transform(<<"∥", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "||">>)
   defp do_transform(<<"≪", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "<<">>)
@@ -881,24 +1000,6 @@ defmodule Unicode.Transform.LatinAscii do
   defp do_transform(<<"÷", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "/">>)
   defp do_transform(<<"˖", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "+">>)
   defp do_transform(<<"˗", rest::binary>>, acc), do: do_transform(rest, <<acc::binary, "-">>)
-
-  # Strip combining marks (Unicode General Category Mn = Nonspacing Mark).
-  # After NFD, combining diacritical marks follow their base character.
-  # We skip them to produce ASCII output.
-  defp do_transform(<<cp::utf8, rest::binary>>, acc) when cp >= 0x300 and cp <= 0x36F,
-    do: do_transform(rest, acc)
-
-  defp do_transform(<<cp::utf8, rest::binary>>, acc) when cp >= 0x1AB0 and cp <= 0x1AFF,
-    do: do_transform(rest, acc)
-
-  defp do_transform(<<cp::utf8, rest::binary>>, acc) when cp >= 0x1DC0 and cp <= 0x1DFF,
-    do: do_transform(rest, acc)
-
-  defp do_transform(<<cp::utf8, rest::binary>>, acc) when cp >= 0x20D0 and cp <= 0x20FF,
-    do: do_transform(rest, acc)
-
-  defp do_transform(<<cp::utf8, rest::binary>>, acc) when cp >= 0xFE20 and cp <= 0xFE2F,
-    do: do_transform(rest, acc)
 
   # Passthrough for unmatched codepoints
   defp do_transform(<<cp::utf8, rest::binary>>, acc) do
