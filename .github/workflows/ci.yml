@@ -9,6 +9,10 @@ on:
     branches: [ "main" ]  # adapt branch for project
   pull_request:
     branches: [ "main" ]  # adapt branch for project
+  # Weekly, so a dependency release that breaks the library fails the
+  # dependencies job below between pushes.
+  schedule:
+    - cron: "0 6 * * 1"
 
 # Sets the ENV `MIX_ENV` to `test` for running tests
 env:
@@ -26,21 +30,28 @@ jobs:
       # and running the workflow steps.
       matrix:
         include:
-          # minimum required versions
-          - otp: "27.3.4.19"
+          # Each row pins the latest patch of its Elixir minor and OTP major.
+          # Bump every row that uses a version in the same change.
+          - otp: "26.2.5.21"
+            elixir: "1.17.3-otp-26"
+          - otp: "27.3.4.21"
             elixir: "1.17.3-otp-27"
-          - otp: "27.3.4.19"
-            elixir: "1.18.5-otp-27"
-          - otp: "28.5.0.8"
-            elixir: "1.18.5-otp-28"
-          - otp: "27.3.4.19"
-            elixir: "1.19.6-otp-27"
-          - otp: "28.5.0.8"
-            elixir: "1.19.6-otp-28"
-          - otp: "28.5.0.8"
-            elixir: "1.20.4-otp-28"
-          - otp: "29.1.2"
-            elixir: "1.20.4-otp-29"
+          - otp: "26.2.5.21"
+            elixir: "1.18.6-otp-26"
+          - otp: "27.3.4.21"
+            elixir: "1.18.6-otp-27"
+          - otp: "26.2.5.21"
+            elixir: "1.19.7-otp-26"
+          - otp: "27.3.4.21"
+            elixir: "1.19.7-otp-27"
+          - otp: "28.5.0.11"
+            elixir: "1.19.7-otp-28"
+          - otp: "27.3.4.21"
+            elixir: "1.20.5-otp-27"
+          - otp: "28.5.0.11"
+            elixir: "1.20.5-otp-28"
+          - otp: "29.2.1"
+            elixir: "1.20.5-otp-29"
             lint: true
     steps:
     # The optional ICU NIF is deliberately not built in CI; the pure-Elixir
@@ -129,3 +140,30 @@ jobs:
     - name: Run dialyzer
       if: ${{ matrix.lint }}
       run: mix dialyzer
+
+  # The rows above run the committed lock, but a consumer resolves the newest
+  # versions the requirements allow. This job runs the suite on those, on the
+  # lint toolchain. Nothing is cached: resolving afresh is the point.
+  dependencies:
+    runs-on: ubuntu-latest
+    name: Test on the latest dependencies
+    steps:
+    - name: Set up Elixir
+      uses: erlef/setup-beam@v1
+      with:
+        otp-version: "29.2.1"
+        elixir-version: "1.20.5-otp-29"
+
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Resolve dependencies afresh
+      run: |
+        mix deps.unlock --all
+        mix deps.get
+
+    - name: Compiles without warnings
+      run: mix compile --warnings-as-errors
+
+    - name: Run tests
+      run: mix test
