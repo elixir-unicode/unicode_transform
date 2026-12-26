@@ -846,4 +846,58 @@ defmodule Unicode.TransformTest do
       assert result =~ ~r/^[a-z]/
     end
   end
+
+  describe "invalid UTF-8" do
+    @invalid <<"é", 0xFF, "β">>
+
+    test "is returned unchanged by rule-based transforms" do
+      for {options, expected} <- [
+            {[transform: "Latin-ASCII"], <<"e", 0xFF, "β">>},
+            {[transform: "Latn-ASCII"], <<"e", 0xFF, "β">>},
+            {[transform: "de-ASCII"], <<"e", 0xFF, "β">>},
+            {[transform: "Greek-Latin"], <<"é", 0xFF, "b">>}
+          ] do
+        assert Unicode.Transform.transform(@invalid, options) == {:ok, expected}
+      end
+    end
+
+    test "is returned unchanged when the script is detected" do
+      text = <<"β", 0xFF, "д">>
+
+      for from <- [:any, :detect] do
+        assert Unicode.Transform.transform(text, from: from, to: :latin) ==
+                 {:ok, <<"b", 0xFF, "d">>}
+      end
+    end
+
+    test "is returned unchanged by built-in transforms" do
+      for {to, expected} <- [
+            {:upper, <<"É", 0xFF, "Β">>},
+            {:lower, @invalid},
+            {:title, <<"É", 0xFF, "Β">>},
+            {:nfc, @invalid},
+            {:nfd, <<"e\u0301", 0xFF, "β">>},
+            {:nfkc, @invalid},
+            {:nfkd, <<"e\u0301", 0xFF, "β">>},
+            {:null, @invalid},
+            {:remove, ""}
+          ] do
+        assert Unicode.Transform.transform(@invalid, to: to) == {:ok, expected}
+      end
+    end
+
+    test "does not raise wherever the invalid bytes are" do
+      for text <- [
+            <<0xFF>>,
+            <<0xFF, "β">>,
+            <<"β", 0xC3>>,
+            <<0xED, 0xA0, 0x80>>,
+            <<"β", 0xE2, 0x82>>
+          ],
+          options <- [[transform: "Latn-ASCII"], [to: :latin], [to: :title]] do
+        assert {:ok, result} = Unicode.Transform.transform(text, options)
+        assert is_binary(result)
+      end
+    end
+  end
 end

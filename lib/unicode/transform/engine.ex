@@ -54,11 +54,34 @@ defmodule Unicode.Transform.Engine do
 
   ### Returns
 
-  The transformed string.
+  The transformed string. Bytes that are not valid UTF-8 are returned
+  unchanged, and the text on each side of them is transformed separately.
 
   """
   @spec execute(String.t(), CompiledTransform.t()) :: String.t()
-  def execute(string, %CompiledTransform{passes: passes, filter: nil}) do
+  # A lone built-in transform applies to the whole string: those operations accept
+  # invalid UTF-8 themselves, and `Any-Remove` has to remove it.
+  def execute(string, %CompiledTransform{passes: [{:builtin, name}], filter: nil}) do
+    Builtin.apply(string, name)
+  end
+
+  # Regular expressions and codepoint matching both raise on invalid UTF-8, so
+  # only the valid parts of the string reach them.
+  def execute(string, %CompiledTransform{} = compiled) do
+    string
+    |> String.chunk(:valid)
+    |> Enum.map_join("", &execute_chunk(&1, compiled))
+  end
+
+  defp execute_chunk(chunk, compiled) do
+    if String.valid?(chunk) do
+      execute_valid(chunk, compiled)
+    else
+      chunk
+    end
+  end
+
+  defp execute_valid(string, %CompiledTransform{passes: passes, filter: nil}) do
     execute_passes(passes, string, nil)
   end
 
@@ -70,7 +93,7 @@ defmodule Unicode.Transform.Engine do
   # of passing / excluded codepoints and running the full pass chain only on the
   # passing runs (e.g. Malayalam chillu letters, excluded from the source filter,
   # now pass through untouched instead of being decomposed via InterIndic).
-  def execute(string, %CompiledTransform{passes: passes, filter: filter}) do
+  defp execute_valid(string, %CompiledTransform{passes: passes, filter: filter}) do
     string
     |> String.to_charlist()
     |> Enum.chunk_by(fn codepoint -> match_codepoint_set?(codepoint, filter) end)

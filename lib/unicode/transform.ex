@@ -154,7 +154,8 @@ defmodule Unicode.Transform do
 
   ### Returns
 
-  * `{:ok, transformed_string}` on success.
+  * `{:ok, transformed_string}` on success. Bytes that are not valid
+    UTF-8 are returned unchanged, except by `Any-Remove`.
 
   * `{:error, reason}` on failure.
 
@@ -329,8 +330,11 @@ defmodule Unicode.Transform do
         error
 
       name ->
+        # Script detection raises on invalid UTF-8, which has no script anyway.
         scripts =
-          Unicode.script_dominance(string)
+          string
+          |> String.replace_invalid("")
+          |> Unicode.script_dominance()
           |> Enum.reject(fn {script, _} -> script in @skip_scripts end)
           |> Enum.map(fn {script, _} -> script end)
 

@@ -66,7 +66,8 @@ defmodule Unicode.Transform.Builtin do
 
   ### Returns
 
-  The transformed string.
+  The transformed string. Bytes that are not valid UTF-8 are returned
+  unchanged, except by `Any-Remove`.
 
   ### Examples
 
@@ -165,14 +166,28 @@ defmodule Unicode.Transform.Builtin do
     end
   end
 
+  # The regular expression raises on invalid UTF-8, so only the valid parts of
+  # the string are split into words.
   defp title_case(string) do
     string
-    |> String.split(~r/(\s+)/u, include_captures: true)
-    |> Enum.map_join("", fn word ->
-      case String.next_grapheme(word) do
-        {first, rest} -> String.capitalize(first) <> String.downcase(rest)
-        nil -> ""
-      end
-    end)
+    |> String.chunk(:valid)
+    |> Enum.map_join("", &title_case_chunk/1)
+  end
+
+  defp title_case_chunk(chunk) do
+    if String.valid?(chunk) do
+      ~r/(\s+)/u
+      |> Regex.split(chunk, include_captures: true)
+      |> Enum.map_join("", &title_case_word/1)
+    else
+      chunk
+    end
+  end
+
+  defp title_case_word(word) do
+    case String.next_grapheme(word) do
+      {first, rest} -> String.capitalize(first) <> String.downcase(rest)
+      nil -> ""
+    end
   end
 end

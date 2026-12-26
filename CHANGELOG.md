@@ -8,7 +8,13 @@ This is the changelog for Unicode Transform 1.2.1, not yet released.  For older 
 
 * `Latin-ASCII`, and `de-ASCII` which uses it, now change only the characters in the transform's filter, as ICU does. Text in other scripts keeps its combining marks and is no longer normalized, so `й` stays `й` and `ή` stays `ή`.
 
-* `Latin-ASCII` now removes every nonspacing mark in the filter after a Latin letter or ASCII digit, and keeps marks after symbols, so `≠` is unchanged. Invalid UTF-8 bytes are returned unchanged instead of raising.
+* `Latin-ASCII` now removes every nonspacing mark in the filter after a Latin letter or ASCII digit, and keeps marks after symbols, so `≠` is unchanged.
+
+* Invalid UTF-8 bytes are returned unchanged by every transform except `Any-Remove`, instead of raising in rule-based transforms, `Any-Title` and script detection.
+
+* `UNICODE_TRANSFORM_NIF=true` and `config :unicode_transform, :nif, true` now build the ICU NIF as documented. `mix.exs` was checking `CLDR_TRANSFORM_NIF` and `:ex_cldr_transform`.
+
+* Correct the Latin-ASCII benchmark and its README table, which timed the compiled module as the rule engine.
 
 ## Unicode Transform 1.2.0
 
