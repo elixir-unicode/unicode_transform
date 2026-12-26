@@ -2,7 +2,7 @@
 
 ## Unicode Transform 1.2.1
 
-This is the changelog for Unicode Transform 1.2.1, not yet released.  For older changelogs please consult the release tag on [GitHub](https://github.com/elixir-unicode/unicode_transform/tags)
+This is the changelog for Unicode Transform 1.2.1 released on December 27th, 2026.  For older changelogs please consult the release tag on [GitHub](https://github.com/elixir-unicode/unicode_transform/tags)
 
 ### Bug Fixes
 
@@ -15,6 +15,8 @@ This is the changelog for Unicode Transform 1.2.1, not yet released.  For older 
 * `UNICODE_TRANSFORM_NIF=true` and `config :unicode_transform, :nif, true` now build the ICU NIF as documented. `mix.exs` was checking `CLDR_TRANSFORM_NIF` and `:ex_cldr_transform`.
 
 * Correct the Latin-ASCII benchmark and its README table, which timed the compiled module as the rule engine.
+
+* `LICENSE.md` and the package metadata now include the Unicode and ICU licences that cover the bundled CLDR rule files and ICU headers.
 
 ## Unicode Transform 1.2.0
 

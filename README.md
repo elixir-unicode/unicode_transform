@@ -4,6 +4,10 @@
 
 `unicode_transform` ships with all 380 CLDR transform XML files covering script conversions (Greek, Cyrillic, Arabic, Devanagari, Thai, Hangul, and many more), Indic cross-script transliterations, BGN/PCGN romanizations, and specialized transforms like `Any-Publishing` and `Fullwidth-Halfwidth`.
 
+## Supported Elixir and OTP versions
+
+Unicode Transform supports **Elixir 1.17** and later on **OTP 26** and later.
+
 ## Installation
 
 ```elixir
@@ -14,7 +18,7 @@ def deps do
 end
 ```
 
-The docs are found at [https://hexdocs.pm/unicode_transform](https://hexdocs.pm/unicode_transform).
+The documentation is on [HexDocs](https://hexdocs.pm/unicode_transform), including the list of [available transforms](https://hexdocs.pm/unicode_transform/transforms.html).
 
 ## Example usage
 
@@ -284,12 +288,12 @@ Different components in the stack may ship different Unicode versions:
 | Component | Unicode version | Scope |
 |---|---|---|
 | Elixir `String` (casing) | 17 | `Any-Upper`, `Any-Lower`, `Any-Title` |
-| OTP 28 `:unicode` module (normalization) | 16 | `Any-NFC`, `Any-NFD`, `Any-NFKC`, `Any-NFKD` |
-| `unicode` / `unicode_set` libraries | 17 | Script detection, character sets |
+| OTP 29 `:unicode` module (normalization) | 17 | `Any-NFC`, `Any-NFD`, `Any-NFKC`, `Any-NFKD` |
+| `unicode` / `unicode_set` libraries | 18 | Script detection, character sets |
 | System ICU (NIF) | Varies by OS | All transforms via `utrans` |
 
 In practice the divergence only affects characters added or changed between
-Unicode 16 and 17 — a small set that most users will not encounter. The major
+those Unicode versions — a small set that most users will not encounter. The major
 scripts (Latin, Greek, Cyrillic, CJK, Arabic, Devanagari, etc.) are stable
 across versions.
 
@@ -460,3 +464,7 @@ The transform rules in `priv/transforms/*.xml` are copied verbatim from a [CLDR]
 3. Regenerate the compiled Latin-ASCII fast-path module if `Latin-ASCII.xml` changed: `mix unicode.generate_latin_ascii`.
 
 4. Run `mix test` to confirm the parser and engine still handle every bundled transform.
+
+## License
+
+Unicode Transform is released under the Apache License 2.0. The CLDR rule files and ICU headers it ships are distributed under the Unicode License v3 and the ICU License. See [LICENSE.md](https://github.com/elixir-unicode/unicode_transform/blob/v1.2.1/LICENSE.md).

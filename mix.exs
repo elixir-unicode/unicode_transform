@@ -1,7 +1,7 @@
 defmodule UnicodeTransform.MixProject do
   use Mix.Project
 
-  @version "1.2.0"
+  @version "1.2.1"
 
   def project do
     [
@@ -71,7 +71,7 @@ defmodule UnicodeTransform.MixProject do
   defp package do
     [
       maintainers: ["Kip Cole"],
-      licenses: ["Apache-2.0"],
+      licenses: ["Apache-2.0", "Unicode-3.0", "ICU"],
       logo: "logo.png",
       links: links(),
       files: [
